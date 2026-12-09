@@ -1,0 +1,589 @@
+Una plataforma tipo Playgama/Poki donde developers suben juegos hechos con tu motor, los usuarios juegan, votan, comentan y rankean, tú revisas y apruebas, y todos cobran por anuncios dentro del juego.
+
+Lo primero: el alcance realista
+No empieces con todo. El MVP debe tener:
+
+Cuentas (jugador, developer, admin).
+Subida de juego (ZIP/HTML5) con metadata.
+Página de juego con iframe seguro, fullscreen, likes, comentarios, rating.
+Panel admin para revisar y aprobar/rechazar.
+Analíticas básicas (plays, duración, likes, rating).
+Búsqueda, categorías y ranking.
+Moderación automática mínima (antivirus, escaneo estático, palabras prohibidas).
+Pagos y anuncios van en fase 2. Si intentas todo a la vez, no sales.
+
+Arquitectura
+[Next.js / React + Tailwind]
+        │
+        ├── Web pública: home, categorías, juego, perfil, comentarios
+        ├── Panel developer: subir, versiones, analytics, pagos
+        └── Panel admin: revisión, reportes, usuarios, pagos
+        │
+[API: NestJS o Supabase Edge Functions]
+        │
+        ├── Postgres (usuarios, juegos, plays, likes, comentarios, pagos)
+        ├── Redis (sesiones, rate limit, colas)
+        ├── S3/R2 (ZIPs, thumbnails, capturas)
+        ├── CDN (Cloudflare)
+        └── Cola de moderación
+        │
+[Runtime de juegos: iframe sandbox en games.tudominio.com]
+Stack recomendado
+Frontend: Next.js + React + Tailwind + shadcn/ui + Framer Motion + Lucide (SVG).
+Backend: firedata (Postgres, Auth, Storage, Edge Functions) o NestJS + Postgres + Redis.
+Storage: Cloudflare R2 + CDN.
+Runtime: iframe en dominio separado (games.tudominio.com), sandbox="allow-scripts allow-pointer-lock allow-fullscreen", sin allow-same-origin, comunicación por postMessage.
+Moderación: escaneo estático + ClamAV/VirusTotal + revisión humana.
+Analytics: Postgres al inicio; ClickHouse después.
+Pagos: Stripe Connect (marketplace).
+Admin: ruta separada con RBAC.
+Subida y seguridad del juego (lo más delicado)
+Nunca ejecutes código de terceros en el dominio principal. Pipeline:
+
+Subida: ZIP con index.html + assets; límite de tamaño; tipos permitidos.
+Validación: entry point, rutas seguras, sin symlinks, sin binarios raros.
+Escaneo estático: eval, new Function, document.cookie, fetch a dominios externos, mineros, ofuscación, WebAssembly sospechoso.
+Antivirus: ClamAV + VirusTotal.
+Sandbox: ejecutar en headless, capturar consola, red y errores; detectar llamadas externas.
+Revisión humana: admin ve el juego, la metadata y el informe; aprueba o rechaza con motivo.
+Publicación: copia a R2/CDN, versión firmada, hash.
+Reglas del iframe:
+
+Dominio separado.
+Sin cookies del padre.
+Sin acceso al DOM del padre.
+postMessage con origen validado.
+CSP estricta en el juego.
+Límites de CPU/memoria (si es posible).
+Botón de reporte siempre visible.
+Moderación automática
+Palabras obscenas: en comentarios, nombres de usuario, títulos y descripciones. Lista + normalización (acentos, leetspeak).
+Spam: rate limit, enlaces, repetición.
+Contenido malicioso: el pipeline anterior.
+Reportes: usuarios reportan juego/comentario; cola para admin.
+Sanciones: warnings, shadowban, suspensión, ban.
+Pagos (Stripe Connect)
+Cada developer tiene una cuenta Connect.
+La plataforma cobra una comisión (ej. 20–30%).
+El developer recibe el resto.
+Payouts mensuales o por umbral.
+KYC y datos fiscales los gestiona Stripe.
+Facturas y ledger en tu base de datos.
+Control automático: si el saldo supera el umbral, se dispara el payout; si hay disputa, se retiene.
+Anuncios sin barra
+La idea correcta: SDK dentro del juego, no barra en la web.
+
+El juego llama Platform.showAd('rewarded' | 'interstitial').
+La plataforma sirve el anuncio dentro del iframe (o pausa y lo muestra).
+Se registran impresiones, ingresos y share.
+El developer integra el SDK; la plataforma paga.
+Ojo con Poki/CrazyGames/Playgama: sus juegos están licenciados a sus plataformas. No puedes alojarlos y monetizarlos sin acuerdo. Lo que sí puedes:
+
+Tus propios juegos con tu SDK y tu red de anuncios.
+Partners (Playgama tiene programa de distribución; CrazyGames y Poki tienen partnerships). Hay que solicitarlo.
+Developers de tu plataforma que usen tu SDK.
+No “tomes” sus juegos y les pongas tus anuncios: eso viola sus términos y te puede costar la plataforma.
+
+Lo visual (que se sienta premium)
+Design system: tokens, tipografía, espaciado, dark/light.
+Iconos SVG (Lucide), no emojis.
+Cards con hover, sombra, borde, thumbnail animado.
+Skeleton loaders, barras de progreso, transiciones.
+Fullscreen real, sin scroll, con botón de salir.
+Micro-interacciones: like, rating, follow.
+Perfil de developer: juegos, stats, seguidores.
+Ranking: top semanal, tendencia, nuevos.
+Comentarios: hilos, likes, reportes.
+Mapa de rendimiento: FPS, load time, crashes, duración media, retención, dispositivo, país.
+Modelo de datos mínimo
+users (id, role, email, username, avatar).
+games (id, developer_id, title, slug, description, category, tags, thumbnail, status, version).
+game_versions (id, game_id, zip_url, hash, scan_status, review_status).
+plays (id, game_id, user_id, started_at, ended_at, duration, device, country).
+likes, comments, ratings.
+payouts (id, developer_id, period, amount, status, stripe_transfer_id).
+reports, audit_logs.
+Roadmap
+Fase 0 (2 semanas): auth, subida, página de juego, admin review, likes/comentarios/rating, analítica básica.
+
+Fase 1 (4–6 semanas): moderación automática, CDN, fullscreen, búsqueda/categorías, ranking, perfiles, reportes.
+
+Fase 2: Stripe Connect, revenue share, dashboard de pagos, facturas.
+
+Fase 3: SDK de anuncios, partnerships, mapa de rendimiento, logros.
+
+Lo legal (no lo ignores)
+Términos de servicio y política de contenido.
+Privacidad/GDPR y cookies.
+DMCA.
+Edad mínima y contenido sensible.
+Acuerdos con developers (revenue share, licencia).
+Acuerdos con redes de anuncios.
+KYC/fiscal vía Stripe.
+Lo que necesito de ti
+Stack: ¿Supabase o NestJS? ¿Next.js?
+País y moneda para pagos (Stripe Connect).
+Primeros juegos: ¿solo los tuyos o abres a developers desde el día 1?
+Anuncios: ¿red propia, Google Ad Manager/H5, o rewarded video?
+Partners: ¿vas a solicitar Playgama/CrazyGames/Poki o empiezas con tu catálogo?
+Presupuesto/tiempo para el MVP.
+
+Sí, ese es el camino más limpio y el que te da control total:
+
+Tus juegos + tu SDK + tu red de anuncios + tu plataforma.
+
+No dependes de licencias de terceros, no hay riesgo legal, y todo el revenue share es tuyo. Te lo aterrizo.
+
+1. El SDK (lo que integra el juego)
+Un portal.js pequeño que el juego llama. El mismo patrón que ya usas para Poki/CrazyGames/Playgama, pero con tu marca:
+
+window.NexusPortal = {
+  init(config) {},                 // gameId, userId, locale, consent
+  gameplayStart() {},
+  gameplayStop() {},
+  showAd(type) {},                 // 'rewarded' | 'interstitial'
+  save(key, value) {},
+  load(key) {},
+  unlockAchievement(id) {},
+  getUser() {},
+  getLang() {},
+  track(event, data) {}           // plays, fps, load time, errors
+};
+El SDK vive en un iframe aislado y habla con la plataforma por postMessage:
+
+portal:init → la plataforma responde con usuario, idioma y consentimiento.
+portal:adRequest → la plataforma muestra el anuncio.
+portal:adResult → { rewarded: true/false, reason }.
+portal:save / portal:load → persistencia.
+portal:track → analítica.
+Siempre validando event.origin y event.source. Nunca allow-same-origin en el iframe del juego.
+
+2. El flujo del anuncio (sin barra)
+El juego pausa y llama showAd('rewarded').
+El SDK envía adRequest al padre.
+La plataforma muestra el anuncio en un overlay dentro del iframe (o encima, con el juego pausado).
+Al terminar, envía adResult con rewarded.
+El SDK reanuda y devuelve la promesa.
+Se registra impresión, ingresos y share.
+No hay barra en la web: el anuncio ocurre dentro de la experiencia del juego, como en Poki.
+
+3. “Tu red de anuncios”: qué significa de verdad
+Construir una red con anunciantes propios es otro negocio. Lo realista:
+
+Fase 0 — House ads: anuncios cruzados entre tus juegos (gratis, sin dependencias). Sirve para validar el flujo.
+Fase 1 — Demanda externa: Google Ad Manager (GAM) o AdSense for Games como fuente; tú decides qué anuncio mostrar.
+Fase 2 — Redes H5/rewarded: Playwire, Snigel, Venatus, GameMonetize, AppLixir. Se integran por VAST/VPAID.
+Fase 3 — Tu ad server: decides la subasta, mides fill rate y eCPM, y repartes ingresos.
+Tu “red” es el ad server + SDK + ledger, con demanda de GAM/redes. No necesitas vender anuncios tú mismo al principio.
+
+4. La economía
+eCPM depende de país y formato; rewarded suele pagar más que interstitial.
+Revenue share: plataforma 20–30%, developer 70–80%.
+Umbral de pago: 50–100 USD.
+Payouts: mensuales vía Stripe Connect.
+Ledger: por juego, por día, por impresión; auditable.
+Fraude: detección de tráfico inválido, rate limit, consentimiento.
+5. Integración con tu motor
+Añade un target nexus al exportador HTML5 (junto a poki/crazygames/playgama).
+Inyecta portal.js con tu SDK.
+El juego usa la misma API (Portal.showAd, Portal.save, etc.).
+El build incluye gameId, userId, locale y consent.
+Así, cualquier juego hecho con Nexus se publica en tu plataforma sin cambios de código.
+
+6. La plataforma (lado servidor)
+Ad server: GAM/AdSense/H5 network; VAST/VPAID; fallback a house ads.
+Impression tracking: callback servidor, no solo cliente.
+Consentimiento: TCF 2.2 / GDPR; COPPA si hay menores.
+ads.txt y app-ads.txt.
+Ledger: impresiones, ingresos, share, payouts.
+Anti-fraude: IVT, límites, patrones anómalos.
+Panel developer: ingresos, eCPM, fill rate, pays.
+Panel admin: revisión, pagos, reportes, auditoría.
+7. Cumplimiento (no lo saltes)
+Política de privacidad y cookies.
+Consentimiento de anuncios (TCF).
+Edad mínima y contenido.
+Términos para developers (revenue share, licencia).
+Fiscalidad y KYC vía Stripe.
+DMCA y moderación.
+8. Roadmap
+Fase 0 (2–3 semanas): SDK + house ads + analítica + página de juego.
+Fase 1 (4–6 semanas): GAM/AdSense + consentimiento + ads.txt + panel developer.
+Fase 2: rewarded network + Stripe Connect + payouts.
+Fase 3: developers externos + moderación + marketplace.
+
+9. Lo que necesito de ti
+País/moneda para Stripe Connect.
+¿Empiezas con house ads o directo con GAM/AdSense?
+¿Público infantil o general? (cambia el consentimiento y las redes).
+¿Cuántos juegos propios tienes para el lanzamiento?
+¿Quieres el SDK dentro del motor (target nexus) desde Fase 0?
+
+
+í, ese es el camino más limpio y el que te da control total:
+
+Tus juegos + tu SDK + tu red de anuncios + tu plataforma.
+
+No dependes de licencias de terceros, no hay riesgo legal, y todo el revenue share es tuyo. Te lo aterrizo.
+
+1. El SDK (lo que integra el juego)
+Un portal.js pequeño que el juego llama. El mismo patrón que ya usas para Poki/CrazyGames/Playgama, pero con tu marca:
+
+window.NexusPortal = {
+  init(config) {},                 // gameId, userId, locale, consent
+  gameplayStart() {},
+  gameplayStop() {},
+  showAd(type) {},                 // 'rewarded' | 'interstitial'
+  save(key, value) {},
+  load(key) {},
+  unlockAchievement(id) {},
+  getUser() {},
+  getLang() {},
+  track(event, data) {}           // plays, fps, load time, errors
+};
+El SDK vive en un iframe aislado y habla con la plataforma por postMessage:
+
+portal:init → la plataforma responde con usuario, idioma y consentimiento.
+portal:adRequest → la plataforma muestra el anuncio.
+portal:adResult → { rewarded: true/false, reason }.
+portal:save / portal:load → persistencia.
+portal:track → analítica.
+Siempre validando event.origin y event.source. Nunca allow-same-origin en el iframe del juego.
+
+2. El flujo del anuncio (sin barra)
+El juego pausa y llama showAd('rewarded').
+El SDK envía adRequest al padre.
+La plataforma muestra el anuncio en un overlay dentro del iframe (o encima, con el juego pausado).
+Al terminar, envía adResult con rewarded.
+El SDK reanuda y devuelve la promesa.
+Se registra impresión, ingresos y share.
+No hay barra en la web: el anuncio ocurre dentro de la experiencia del juego, como en Poki.
+
+3. “Tu red de anuncios”: qué significa de verdad
+Construir una red con anunciantes propios es otro negocio. Lo realista:
+
+Fase 0 — House ads: anuncios cruzados entre tus juegos (gratis, sin dependencias). Sirve para validar el flujo.
+Fase 1 — Demanda externa: Google Ad Manager (GAM) o AdSense for Games como fuente; tú decides qué anuncio mostrar.
+Fase 2 — Redes H5/rewarded: Playwire, Snigel, Venatus, GameMonetize, AppLixir. Se integran por VAST/VPAID.
+Fase 3 — Tu ad server: decides la subasta, mides fill rate y eCPM, y repartes ingresos.
+Tu “red” es el ad server + SDK + ledger, con demanda de GAM/redes. No necesitas vender anuncios tú mismo al principio.
+
+4. La economía
+eCPM depende de país y formato; rewarded suele pagar más que interstitial.
+Revenue share: plataforma 20–30%, developer 70–80%.
+Umbral de pago: 50–100 USD.
+Payouts: mensuales vía Stripe Connect.
+Ledger: por juego, por día, por impresión; auditable.
+Fraude: detección de tráfico inválido, rate limit, consentimiento.
+5. Integración con tu motor
+Añade un target nexus al exportador HTML5 (junto a poki/crazygames/playgama).
+Inyecta portal.js con tu SDK.
+El juego usa la misma API (Portal.showAd, Portal.save, etc.).
+El build incluye gameId, userId, locale y consent.
+Así, cualquier juego hecho con Nexus se publica en tu plataforma sin cambios de código.
+
+6. La plataforma (lado servidor)
+Ad server: GAM/AdSense/H5 network; VAST/VPAID; fallback a house ads.
+Impression tracking: callback servidor, no solo cliente.
+Consentimiento: TCF 2.2 / GDPR; COPPA si hay menores.
+ads.txt y app-ads.txt.
+Ledger: impresiones, ingresos, share, payouts.
+Anti-fraude: IVT, límites, patrones anómalos.
+Panel developer: ingresos, eCPM, fill rate, pays.
+Panel admin: revisión, pagos, reportes, auditoría.
+7. Cumplimiento (no lo saltes)
+Política de privacidad y cookies.
+Consentimiento de anuncios (TCF).
+Edad mínima y contenido.
+Términos para developers (revenue share, licencia).
+Fiscalidad y KYC vía Stripe.
+DMCA y moderación.
+8. Roadmap
+Fase 0 (2–3 semanas): SDK + house ads + analítica + página de juego.
+Fase 1 (4–6 semanas): GAM/AdSense + consentimiento + ads.txt + panel developer.
+Fase 2: rewarded network + Stripe Connect + payouts.
+Fase 3: developers externos + moderación + marketplace.
+
+9. Lo que necesito de ti
+País/moneda para Stripe Connect.
+¿Empiezas con house ads o directo con GAM/AdSense?
+¿Público infantil o general? (cambia el consentimiento y las redes).
+¿Cuántos juegos propios tienes para el lanzamiento?
+¿Quieres el SDK dentro del motor (target nexus) desde Fase 0?
+Mi recomendación
+Empieza con house ads + SDK + analítica en tus propios juegos. Valida que la gente juega y que el flujo de anuncios no rompe la experiencia. Después conectas GAM/AdSense y, cuando haya volumen, rewarded networks + Stripe Connect. La “red propia” completa llega cuando tengas tráfico; antes es optimización prematura.
+
+6 minutes ago
+y como puedo configurarlo de manera que integre mi motor dentro dese el repositorio de guithup porque si actualiso el motor este se acualise automaticamnte en la pagina y que se publiquen los jugos derectamnee en la pagina como vamos ase esto sin server podemo crar que los jugos se guarden en guithup y se llemn desde ayi cuano de capasidad de almasenamiento ofrese esta plataforma y si se pude el no quiero usar supabse porque los proyecos dse detiene en modo gratis uso siempre firedata
+
+View More
+1 minute ago
+
+Thinking
+
+Sí, se puede sin servidor: GitHub como fuente y CI, Firebase como hosting/base de datos/almacenamiento. Y sí, tu motor puede actualizarse solo en la página cuando hagas push. Te lo monto.
+
+Arquitectura sin servidor
+GitHub (motor)  ──push/tag──►  GitHub Actions  ──build──►  Firebase Hosting (plataforma)
+GitHub (juegos) ──push──────►  GitHub Actions  ──build──►  Firebase Storage (ZIP) + Firestore
+Firebase Auth / Firestore / Storage / Functions (serverless)
+Plataforma: Next.js/React en Firebase Hosting.
+Datos: Firestore (usuarios, juegos, plays, comentarios, pagos).
+Archivos: Firebase Storage (ZIPs, thumbnails, capturas).
+Auth: Firebase Auth (Google, Discord, email).
+Lógica: Cloud Functions (moderación, Stripe, colas).
+CI/CD: GitHub Actions.
+1. Motor que se actualiza solo
+Dos opciones:
+
+A) Monorepo (recomendado para empezar)
+
+apps/engine y apps/platform en el mismo repo.
+Un push a apps/engine dispara el workflow que construye y despliega la plataforma.
+Ventaja: una sola versión, sin desincronización.
+B) Repos separados
+
+El motor publica un tag/release (v1.2.0).
+Un workflow del motor lanza repository_dispatch al repo de la plataforma.
+La plataforma actualiza su dependencia (@nexus/engine@1.2.0), construye y despliega.
+Ventaja: independencia; desventaja: hay que versionar.
+Workflow típico:
+
+name: deploy-platform
+on:
+  push:
+    branches: [main]
+    paths: ["apps/engine/**", "apps/platform/**"]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm ci
+      - run: npm run build -w apps/platform
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: tu-proyecto
+Con eso, cada push al motor actualiza la página automáticamente.
+
+2. Juegos guardados en GitHub y publicados en la página
+Hay tres formas; te recomiendo la B para el MVP y la A para developers técnicos.
+
+A) Developer conecta su repo de GitHub
+
+Instalas una GitHub App o usas webhooks.
+Al hacer push a main, un workflow del repo del juego:
+Construye con el motor.
+Sube el ZIP a Firebase Storage.
+Escribe metadata en Firestore (status: pending).
+El admin aprueba → status: published.
+B) Developer sube un ZIP en la plataforma
+
+La web sube el ZIP a Firebase Storage (o a R2).
+Una Cloud Function lo escanea (estático + antivirus).
+El admin revisa y aprueba.
+La página del juego carga el index.html desde Storage/CDN en un iframe seguro.
+C) Juego alojado en GitHub Pages
+
+El iframe apunta a usuario.github.io/juego.
+Problemas: límites de GitHub Pages, CORS/CSP, menos control.
+No lo recomiendo para el catálogo principal; sí para prototipos.
+3. Capacidad de almacenamiento (números reales)
+Plataforma	Gratis	Límites
+GitHub repo	1 GB recomendado	100 MB por archivo; 2 GB por asset en Releases
+GitHub LFS	1 GB storage + 1 GB/mes	luego de pago
+GitHub Pages	1 GB	100 GB/mes, 10 builds/hora
+Firebase Hosting (Spark)	10 GB storage	360 MB/día de transferencia
+Firebase Storage (Spark)	5 GB	1 GB/día de descarga, 20k subidas/día
+Firestore (Spark)	1 GiB	50k lecturas/día, 20k escrituras/día
+Cloud Functions (Spark)	125k invocaciones/mes	40k GB-s
+Cloudflare R2	10 GB	sin egress; ideal para ZIPs
+jsDelivr	gratis	archivos pequeños; no para juegos grandes
+Conclusión: GitHub no es CDN para juegos. Úsalo como fuente y CI; los ZIPs van a Firebase Storage (o R2 si quieres gratis y sin egress). Para el MVP, Firebase Storage Spark alcanza para pocos juegos; cuando crezcas, pasa a Blaze o a R2 + Cloudflare.
+
+4. Cómo se publica “directo” sin redeploy
+El juego vive en Storage con una URL estable.
+Firestore guarda game.status (pending, published, rejected).
+La página del juego lee el estado; si published, muestra el iframe.
+No hace falta redeploy para publicar un juego: solo cambia el estado en Firestore.
+5. Seguridad del iframe (obligatorio)
+Juego en dominio separado (games.tudominio.com) o en un bucket con origen propio.
+sandbox="allow-scripts allow-pointer-lock allow-fullscreen", sin allow-same-origin.
+postMessage con validación de origin y source.
+CSP estricta en el juego.
+Sin cookies del padre.
+Botón de reporte.
+6. Moderación y pagos sin servidor
+Moderación: Cloud Function al subir el ZIP → escaneo estático + VirusTotal/ClamAV → estado pending; admin aprueba.
+Stripe Connect: Cloud Functions + webhooks; ledger en Firestore; payouts mensuales.
+Palabras obscenas: función de normalización + lista; aplica a comentarios, nombres y metadata.
+Analytics: Firestore + BigQuery (export) o Cloud Logging.
+7. Reglas de Firestore/Storage (resumen)
+games: lectura pública si status == published; escritura solo admin/CI.
+comments: lectura pública; escritura autenticada; moderación.
+payouts: solo el developer dueño y admin.
+Storage: ZIPs solo lectura pública si el juego está publicado; escritura solo Functions/CI.
+8. Plan de arranque (sin servidor)
+Firebase: crea proyecto; activa Hosting, Auth, Firestore, Storage, Functions.
+GitHub: conecta el repo; añade el workflow de deploy a Hosting.
+Motor: monorepo o release; el build de la plataforma usa la versión del motor.
+Juegos: subida ZIP → Storage → Firestore pending.
+Admin: panel de revisión; aprobar → published.
+Página: carga el juego desde Storage en iframe seguro.
+Analytics: plays, likes, comentarios, rating.
+Pagos: Stripe Connect (fase 2).
+Anuncios: SDK + house ads (fase 2/3).
+9. Lo que necesito de ti
+¿Monorepo o repos separados para motor y plataforma?
+¿Firebase Spark o Blaze desde el inicio? (Storage/Functions lo necesitan al crecer).
+¿Los juegos se suben por ZIP o por GitHub?
+¿R2 para ZIPs o todo Firebase?
+¿Dominio propio para los juegos (games.tudominio.com)?
+Recomendación
+Monorepo para empezar: motor + plataforma, un solo deploy.
+Firebase Hosting + Firestore + Auth + Storage + Functions.
+GitHub Actions para CI/CD.
+ZIP upload para el MVP; GitHub App después.
+R2 cuando los ZIPs crezcan (gratis y sin egress).
+Stripe Connect y ads en fase 2.
+Con esto, actualizas el motor en GitHub y la página se actualiza sola; los juegos se publican cambiando su estado en Firestore, sin redeploy.
+
+Perfecto: página primero, pagos después. Stripe solo necesita una URL; puedes empezar con la de Firebase (tuproyecto.web.app) o un dominio y cambiarla luego en la configuración de Stripe. No bloquea nada.
+
+Y sí: se puede montar la página con el motor integrado aunque falten SDK, anuncios y pagos. Se dejan feature flags y stubs; luego se rellenan.
+
+1. El orden correcto
+Página + diseño + runtime del motor (ahora).
+SDK stub + publicación de juegos (después).
+Anuncios + Stripe + payouts (al final).
+2. El estilo: “Neon Arcade Premium”
+Para que sea llamativo y escale:
+
+Fondo: #0A0A12; superficie #12121C; texto #F5F7FF; muted #9AA3B2.
+Acentos: violeta #7C5CFF, cian #22D3EE, lima #A3E635, coral #FB7185.
+Tipografía: display “Space Grotesk” o “Sora”; texto “Inter”.
+Radios: 16–24 px; sombras suaves; glassmorphism sutil; grid de fondo.
+Glow en hover; gradientes animados; micro-interacciones.
+Dark por defecto, light opcional.
+Es “premium gamer” sin caer en infantil.
+
+3. Efectos que hacen decir “wow”
+Hero con gradiente animado y partículas suaves.
+Cards con tilt 3D, hover con preview, borde gradiente y glow.
+Confeti al dar like o comentar.
+Skeletons shimmer al cargar.
+Transiciones de página suaves.
+Scroll reveal.
+Botón Jugar con pulso.
+Badges Nuevo / Trending / Top.
+Cursor personalizado (opcional).
+Sonidos sutiles (mute por defecto).
+4. Comentarios y comunidad (lo que engancha)
+Reacciones: like, love, wow, fire, laugh.
+Comentarios con respuestas, menciones, likes, ordenar, reportar.
+Badges: fundador, top comentarista, developer verificado.
+Comentario destacado.
+Moderación: palabras prohibidas, rate limit, reportes.
+Carga infinita y paginación.
+Actividad en vivo: “X está jugando”, “Nuevo comentario”.
+5. Prompt para Google Studio — Página + motor
+# MISIÓN
+Crea la plataforma "NEXUS ARCADE" con Next.js + Tailwind + Firebase Hosting.
+Es la cara pública de los juegos hechos con Nexus. Incluye el runtime del motor
+y deja preparados los huecos para SDK, anuncios y pagos con feature flags OFF.
+
+# ESTILO: NEON ARCADE PREMIUM
+- Fondo #0A0A12, superficie #12121C, texto #F5F7FF, muted #9AA3B2.
+- Acentos: #7C5CFF, #22D3EE, #A3E635, #FB7185.
+- Display "Space Grotesk"/"Sora"; texto "Inter".
+- Radios 16-24px, glassmorphism sutil, grid de fondo, glow en hover.
+- Dark por defecto; light opcional.
+
+# PÁGINAS
+1. Home: hero animado, buscador, categorías, Trending, Nuevos, Top valorados,
+   Recién comentados.
+2. Juego: iframe fullscreen, título, developer, likes, rating, comentarios,
+   compartir, reportar, relacionados.
+3. Categoría/búsqueda: filtros, orden, grid infinito.
+4. Perfil de developer: juegos, stats, seguidores.
+5. Panel developer: subir juego (placeholder), analytics, ingresos (placeholder).
+6. Admin: cola de revisión, moderación, reportes.
+7. Login/registro con Firebase Auth.
+8. Legal: términos, privacidad, DMCA.
+
+# EFECTOS
+- Hero con gradiente animado y partículas.
+- Cards con tilt 3D, hover con preview, glow, borde gradiente.
+- Confeti al like/comentar.
+- Skeletons shimmer, scroll reveal, transiciones suaves.
+- Botón Jugar con pulso; badges Nuevo/Trending/Top.
+- Sonidos sutiles opcionales (mute por defecto).
+
+# COMENTARIOS
+- Reacciones: like, love, wow, fire, laugh.
+- Respuestas, menciones, likes, ordenar, reportar.
+- Badges: fundador, top comentarista, developer verificado.
+- Comentario destacado; carga infinita; moderación y rate limit.
+
+# RUNTIME DEL MOTOR
+- GameFrame: iframe sandbox en games.tudominio.com, sin allow-same-origin,
+  allow-scripts allow-pointer-lock allow-fullscreen.
+- Carga el juego desde Storage/CDN.
+- postMessage bridge con el SDK (stub).
+- Pantalla de carga con progreso y tips.
+- Fullscreen, reiniciar, reportar.
+
+# SDK STUB
+- /sdk/portal.js con init, gameplayStart/Stop, showAd (mock), save/load, track.
+- window.__NEXUS_PORTAL__ = { gameId, platformUrl, sdkVersion }.
+- Anuncios y pagos detrás de feature flags.
+
+# PAGOS (PLACEHOLDER)
+- Página "Ganancias" con "Próximamente" y el modelo 75/25.
+- No integrar Stripe todavía.
+
+# DATOS
+- Firebase config placeholder.
+- 6 juegos de ejemplo con thumbnails.
+- Categorías: Arcade, Puzzle, Tycoon, Acción, Carreras, .io.
+
+# ACEPTACIÓN
+- Home, juego, categoría, perfil, admin y login funcionando.
+- GameFrame carga un juego de ejemplo.
+- Like, rating y comentarios funcionan.
+- Efectos y responsive.
+- Lighthouse > 90.
+- Feature flags para SDK/ads/pagos.
+6. Qué darle además
+Nombre y tagline de la plataforma.
+Logo (SVG) o una descripción para generarlo.
+6 juegos de ejemplo con thumbnail y descripción.
+Categorías.
+Firebase config (puede ser placeholder al inicio).
+Dominio (o el de Firebase).
+Feature flags: sdk: false, ads: false, payments: false.
+7. Cómo escalar desde el día 1
+Next.js con ISR/SSR y Firebase Hosting.
+CDN para juegos y thumbnails (R2/Cloudflare).
+Lazy loading de iframes e imágenes.
+Paginación en comentarios y catálogo.
+Caché de listas y rankings.
+Rate limit en comentarios y likes.
+Moderación automática + reportes.
+Analytics de plays, retención y comentarios.
+8. Stripe: qué URL poner
+Usa la URL de Firebase (https://tuproyecto.web.app) o tu dominio.
+Stripe permite cambiarla después en “Settings → Business → Website”.
+No necesitas tener pagos para crear la cuenta; solo la web.
+9. Siguiente paso
+Pega el prompt en Google Studio.
+Genera la página con los 6 juegos de ejemplo.
+Verifica: home, juego, comentarios, efectos, responsive.
+Luego añadimos el SDK stub y la publicación desde el motor.
+Al final, Stripe + anuncios + payouts.
+Si quieres, el siguiente prompt que te preparo es el del GameFrame + SDK stub + publicación desde el motor, para que la página ya cargue juegos reales antes de tocar pagos.

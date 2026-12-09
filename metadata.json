@@ -1,0 +1,6 @@
+{
+  "name": "NEXUS ARCADE",
+  "description": "Plataforma de juegos HTML5 hechos con Nexus Engine: juega en tiempo real, comenta, califica y publica tus juegos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
