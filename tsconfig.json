@@ -19,10 +19,27 @@
     "paths": {
       "@/*": [
         "./*"
+      ],
+      "@nexus/engine": [
+        "./packages/engine/src/index.ts"
+      ],
+      "@nexus/engine/compiler": [
+        "./packages/engine/src/compiler.ts"
+      ],
+      "@nexus/engine/project": [
+        "./packages/engine/src/project.ts"
+      ],
+      "@nexus/engine/editor": [
+        "./packages/engine/src/editor.ts"
       ]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "exclude": [
+    "dist",
+    "packages/engine/server.ts",
+    "packages/engine/vite.config.ts",
+    "packages/engine/src/main.tsx"
+  ]
 }

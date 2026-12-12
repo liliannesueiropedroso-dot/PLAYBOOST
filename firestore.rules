@@ -90,7 +90,9 @@ service cloud.firestore {
         'id', 'slug', 'title', 'shortDescription', 'description', 'category', 'tags',
         'controls', 'orientation', 'ageRating', 'languages', 'engineVersion', 'sdkVersion',
         'thumbnailUrl', 'screenshots', 'trailerUrl', 'runtimeKey',
-        'developerId', 'developerName', 'status', 'rejectionReason', 'badge', 'version', 'scanStatus',
+        'developerId', 'developerName', 'status', 'rejectionReason', 'badge',
+        'bentoSize', 'madeWithNexus', 'fpsVerified', 'zipManifest', 'scanFindings',
+        'version', 'scanStatus',
         'playsCount', 'likesCount', 'ratingSum', 'ratingCount', 'commentsCount',
         'avgFps', 'avgLoadMs', 'avgDurationSec', 'createdAt', 'updatedAt', 'publishedAt'
       ]) &&
@@ -99,7 +101,7 @@ service cloud.firestore {
       data.title is string && data.title.size() >= 3 && data.title.size() <= 60 &&
       (!('shortDescription' in data) || (data.shortDescription is string && data.shortDescription.size() <= 180)) &&
       data.description is string && data.description.size() >= 20 && data.description.size() <= 2000 &&
-      data.category in ['Arcade', 'Puzzle', 'Tycoon', 'Acción', 'Carreras', '.io'] &&
+      data.category in ['Arcade', 'Acción', 'Aventura', 'Plataformas', 'Disparos', 'Carreras', 'Deportes', 'Puzzle', 'Estrategia', 'Tycoon', 'Simulación', '3D / Voxel', '2 Jugadores', 'Terror', 'Ritmo', 'Cartas y Mesa', 'Casual', '.io'] &&
       (!('tags' in data) || (
         data.tags is list &&
         data.tags.size() <= 6 &&
@@ -128,6 +130,19 @@ service cloud.firestore {
       data.status in ['draft', 'pending_review', 'published', 'rejected'] &&
       (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
       (!('badge' in data) || data.badge in ['none', 'Nuevo', 'Trending', 'Top']) &&
+      (!('bentoSize' in data) || data.bentoSize in ['1x1', '1x2', '2x2', '3x2']) &&
+      (!('madeWithNexus' in data) || data.madeWithNexus is bool) &&
+      (!('fpsVerified' in data) || data.fpsVerified is bool) &&
+      (!('zipManifest' in data) || (
+        data.zipManifest is list &&
+        data.zipManifest.size() <= 60 &&
+        (data.zipManifest.size() == 0 || (data.zipManifest[0] is string && data.zipManifest[0].size() <= 200))
+      )) &&
+      (!('scanFindings' in data) || (
+        data.scanFindings is list &&
+        data.scanFindings.size() <= 20 &&
+        (data.scanFindings.size() == 0 || (data.scanFindings[0] is string && data.scanFindings[0].size() <= 200))
+      )) &&
       data.version is string && data.version.size() >= 1 && data.version.size() <= 20 &&
       data.scanStatus in ['passed', 'flagged'] &&
       data.playsCount is int && data.playsCount >= 0 &&
@@ -145,13 +160,23 @@ service cloud.firestore {
 
     function isValidGameBundle(data) {
       return data.keys().hasAll(['gameId', 'developerId', 'htmlContent', 'hash', 'sizeBytes', 'updatedAt']) &&
-      data.keys().hasOnly(['gameId', 'developerId', 'htmlContent', 'hash', 'sizeBytes', 'updatedAt']) &&
+      data.keys().hasOnly(['gameId', 'developerId', 'htmlContent', 'chunkCount', 'hash', 'sizeBytes', 'updatedAt']) &&
       isValidId(data.gameId) &&
       isValidId(data.developerId) &&
-      data.htmlContent is string && data.htmlContent.size() >= 20 && data.htmlContent.size() <= 750000 &&
+      data.htmlContent is string && data.htmlContent.size() <= 750000 &&
+      (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 64)) &&
       data.hash is string && data.hash.size() >= 4 && data.hash.size() <= 128 &&
-      data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 104857600 &&
+      data.sizeBytes is int && data.sizeBytes >= 20 && data.sizeBytes <= 104857600 &&
       data.updatedAt is timestamp;
+    }
+
+    function isValidGameBundleChunk(data) {
+      return data.keys().hasAll(['gameId', 'developerId', 'index', 'content']) &&
+      data.keys().hasOnly(['gameId', 'developerId', 'index', 'content']) &&
+      isValidId(data.gameId) &&
+      isValidId(data.developerId) &&
+      data.index is int && data.index >= 0 && data.index <= 64 &&
+      data.content is string && data.content.size() >= 1 && data.content.size() <= 750000;
     }
 
     function isValidGameVersion(data) {
@@ -267,7 +292,7 @@ service cloud.firestore {
 
     match /users_public/{userId} {
       allow get: if isValidId(userId);
-      allow list: if isAdmin() || existing().accountType in ['player', 'developer'];
+      allow list: if true;
       allow create: if isVerified() && isValidId(userId) && isValidUserPublic(incoming()) &&
         isOwner(userId) &&
         incoming().uid == userId &&
@@ -354,6 +379,7 @@ service cloud.firestore {
               'title', 'shortDescription', 'description', 'category', 'tags',
               'controls', 'orientation', 'ageRating', 'languages',
               'thumbnailUrl', 'screenshots', 'trailerUrl', 'version',
+              'madeWithNexus', 'zipManifest', 'scanFindings',
               'scanStatus', 'status', 'updatedAt'
             ])
           ) ||
@@ -460,6 +486,31 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (existing().developerId == request.auth.uid || isAdmin());
       allow delete: if isAdmin() && isValidId(gameId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(gameId) && isValidId(chunkId) && (
+          (exists(/databases/$(database)/documents/games/$(gameId)) &&
+            get(/databases/$(database)/documents/games/$(gameId)).data.status == 'published') ||
+          (isSignedIn() && resource.data.developerId == request.auth.uid) ||
+          isAdmin()
+        );
+        allow list: if isValidId(gameId) && (
+          (exists(/databases/$(database)/documents/games/$(gameId)) &&
+            get(/databases/$(database)/documents/games/$(gameId)).data.status == 'published') ||
+          (isSignedIn() && exists(/databases/$(database)/documents/game_bundles/$(gameId)) &&
+            get(/databases/$(database)/documents/game_bundles/$(gameId)).data.developerId == request.auth.uid) ||
+          isAdmin()
+        );
+        allow create, update: if isVerified() && isValidId(gameId) && isValidId(chunkId) &&
+          isValidGameBundleChunk(incoming()) &&
+          incoming().gameId == gameId &&
+          (incoming().developerId == request.auth.uid || isAdmin());
+        allow delete: if isVerified() && isValidId(gameId) && isValidId(chunkId) && (
+          (exists(/databases/$(database)/documents/game_bundles/$(gameId)) &&
+            get(/databases/$(database)/documents/game_bundles/$(gameId)).data.developerId == request.auth.uid) ||
+          isAdmin()
+        );
+      }
     }
 
     match /game_versions/{versionId} {

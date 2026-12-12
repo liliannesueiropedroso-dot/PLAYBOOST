@@ -1,0 +1,27 @@
+{
+  "name": "@nexus/engine",
+  "version": "1.2.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "files": ["src", "dist"],
+  "exports": {
+    ".": { "types": "./src/index.ts", "import": "./src/index.ts" },
+    "./compiler": { "types": "./src/compiler.ts", "import": "./src/compiler.ts" },
+    "./project": { "types": "./src/project.ts", "import": "./src/project.ts" },
+    "./editor": { "types": "./src/editor.ts", "import": "./src/editor.ts" },
+    "./styles/studio.css": "./src/styles/studio.css"
+  },
+  "dependencies": {
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
+    "pixi.js": "^8.23.0",
+    "three": "^0.187.0",
+    "three-bvh-csg": "^0.0.18",
+    "three-mesh-bvh": "^0.10.0"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  }
+}

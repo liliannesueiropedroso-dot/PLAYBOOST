@@ -12,7 +12,7 @@ interface AuthContextValue {
   account: UserAccount | null;
   signingIn: boolean;
   authError: string | null;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<UserAccount | null>;
   signOutUser: () => Promise<void>;
   switchAccountType: (nextType: 'player' | 'developer') => Promise<void>;
 }
@@ -26,7 +26,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const hydrateAccount = useCallback(async (user: User) => {
+  const hydrateAccount = useCallback(async (user: User): Promise<UserAccount> => {
     const isAdminEmail =
       (user.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase() && user.emailVerified;
     const pubRef = doc(db, 'users_public', user.uid);
@@ -70,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? 'admin'
         : ((privData?.role as UserRole) === 'developer' ? 'developer' : 'player');
 
-      setAccount({
+      const hydrated: UserAccount = {
         uid: user.uid,
         email: user.email || '',
         username: String(pubData?.username || safeUsername),
@@ -79,7 +79,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin: isAdminEmail,
         badges: Array.isArray(pubData?.badges) ? pubData.badges.map(String) : ['Fundador'],
         consentAds: Boolean(privData?.consentAds),
-      });
+      };
+      setAccount(hydrated);
+      return hydrated;
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, `users_private/${user.uid}`);
     }
@@ -102,17 +104,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [hydrateAccount]);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (): Promise<UserAccount | null> => {
     setSigningIn(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        return await hydrateAccount(cred.user);
+      }
+      return null;
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'No se pudo iniciar sesión con Google.');
+      return null;
     } finally {
       setSigningIn(false);
     }
-  }, []);
+  }, [hydrateAccount]);
 
   const signOutUser = useCallback(async () => {
     await signOut(auth);

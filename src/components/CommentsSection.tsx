@@ -129,25 +129,25 @@ export function CommentsSection({
   const visibleComments = sortedTopLevel.slice(0, visibleLimit);
 
   return (
-    <section aria-labelledby="comments-heading" className="rounded-2xl bg-white dark:bg-[#12121C] border border-slate-200 dark:border-white/10 p-6 space-y-6">
+    <section aria-labelledby="comments-heading" className="rounded-3xl bg-white dark:bg-[#12121C] border border-[#E6ECF5] dark:border-white/10 p-6 space-y-6 shadow-sm">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 id="comments-heading" className="text-xl font-bold text-slate-900 dark:text-[#F5F7FF]">
+          <h2 id="comments-heading" className="text-xl font-extrabold text-[#1E293B] dark:text-[#F5F7FF]">
             Comunidad ({comments.length})
           </h2>
-          <p className="text-xs text-slate-500 dark:text-[#9AA3B2]">
+          <p className="text-xs text-[#64748B] dark:text-[#9AA3B2]">
             Respuestas, menciones con @usuario y reacciones verificadas.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0A0A12] border border-slate-200 dark:border-white/10 w-fit">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F6F8FC] dark:bg-[#0A0A12] border border-[#E6ECF5] dark:border-white/10 w-fit">
           <button
             type="button"
             onClick={() => setSortBy('featured')}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
               sortBy === 'featured'
                 ? 'bg-[#7C5CFF] text-white'
-                : 'text-slate-600 dark:text-[#9AA3B2]'
+                : 'text-[#64748B] dark:text-[#9AA3B2]'
             }`}
           >
             Destacados
@@ -155,10 +155,10 @@ export function CommentsSection({
           <button
             type="button"
             onClick={() => setSortBy('recent')}
-            className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+            className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
               sortBy === 'recent'
                 ? 'bg-[#7C5CFF] text-white'
-                : 'text-slate-600 dark:text-[#9AA3B2]'
+                : 'text-[#64748B] dark:text-[#9AA3B2]'
             }`}
           >
             Recientes
@@ -168,12 +168,12 @@ export function CommentsSection({
 
       <form onSubmit={handleSubmit} className="space-y-3">
         {replyTo && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#7C5CFF]/10 text-xs text-slate-800 dark:text-[#F5F7FF]">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#7C5CFF]/10 text-xs text-[#1E293B] dark:text-[#F5F7FF]">
             <span>Respondiendo a @{replyTo.authorName}</span>
             <button
               type="button"
               onClick={() => setReplyTo(null)}
-              className="text-[#FB7185] font-semibold"
+              className="text-rose-600 dark:text-[#FB7185] font-semibold"
             >
               Cancelar
             </button>
@@ -193,18 +193,18 @@ export function CommentsSection({
               ? 'Comparte tu récord, consejos o menciona a @usuario...'
               : 'Inicia sesión con Google para comentar y reaccionar...'
           }
-          className="w-full rounded-xl bg-slate-50 dark:bg-[#0A0A12] border border-slate-200 dark:border-white/10 p-3 text-sm text-slate-900 dark:text-[#F5F7FF] placeholder:text-slate-400 dark:placeholder:text-[#9AA3B2] focus:outline-none focus:border-[#7C5CFF]"
+          className="w-full rounded-2xl bg-[#F6F8FC] dark:bg-[#0A0A12] border border-[#E6ECF5] dark:border-white/10 p-3.5 text-sm text-[#1E293B] dark:text-[#F5F7FF] placeholder:text-[#64748B] dark:placeholder:text-[#9AA3B2] focus:outline-none focus:border-[#7C5CFF]"
         />
-        {errorMsg && <p className="text-xs text-[#FB7185] font-medium">{errorMsg}</p>}
-        {statusMsg && <p className="text-xs text-[#A3E635] font-medium">{statusMsg}</p>}
+        {errorMsg && <p className="text-xs text-rose-600 dark:text-[#FB7185] font-semibold">{errorMsg}</p>}
+        {statusMsg && <p className="text-xs text-emerald-600 dark:text-[#A3E635] font-semibold">{statusMsg}</p>}
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500 dark:text-[#9AA3B2] font-mono-tabular">
+          <span className="text-xs text-[#64748B] dark:text-[#9AA3B2] font-mono-tabular">
             {text.length}/500
           </span>
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2 rounded-xl bg-[#7C5CFF] text-white text-xs font-semibold hover:bg-[#6A48EE] disabled:opacity-60 transition-colors"
+            className="px-4 py-2 rounded-xl bg-[#7C5CFF] text-white text-xs font-bold hover:bg-[#6A48EE] disabled:opacity-60 transition-colors shadow-sm"
           >
             {account ? (submitting ? 'Publicando...' : 'Publicar comentario') : 'Acceder para comentar'}
           </button>
@@ -212,11 +212,11 @@ export function CommentsSection({
       </form>
 
       {visibleComments.length === 0 ? (
-        <p className="text-sm text-slate-500 dark:text-[#9AA3B2] py-4 text-center">
+        <p className="text-sm text-[#64748B] dark:text-[#9AA3B2] py-4 text-center">
           Aún no hay comentarios. Sé el primero en opinar.
         </p>
       ) : (
-        <div className="divide-y divide-slate-100 dark:divide-white/5">
+        <div className="divide-y divide-[#E6ECF5] dark:divide-white/5">
           {visibleComments.map((comment) => {
             const replies = repliesByParent[comment.id] || [];
             return (
@@ -231,7 +231,7 @@ export function CommentsSection({
                   onReport={() => void handleReportComment(comment)}
                 />
                 {replies.length > 0 && (
-                  <div className="pl-6 sm:pl-10 space-y-3 border-l border-slate-200 dark:border-white/10">
+                  <div className="pl-6 sm:pl-10 space-y-3 border-l border-[#E6ECF5] dark:border-white/10">
                     {replies.map((reply) => (
                       <CommentItem
                         key={reply.id}
@@ -258,7 +258,7 @@ export function CommentsSection({
           <button
             type="button"
             onClick={() => setVisibleLimit((n) => n + 6)}
-            className="px-4 py-2 rounded-xl border border-slate-300 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-[#F5F7FF] hover:border-[#7C5CFF]"
+            className="px-4 py-2 rounded-xl border border-[#E6ECF5] dark:border-white/15 text-xs font-bold text-[#1E293B] dark:text-[#F5F7FF] hover:border-[#7C5CFF]"
           >
             Cargar más comentarios
           </button>
@@ -285,7 +285,7 @@ function CommentItem({
     const parts = raw.split(/(@[a-zA-Z0-9_.\u00C0-\u017F]+)/g);
     return parts.map((part, i) =>
       part.startsWith('@') ? (
-        <span key={i} className="text-[#22D3EE] font-semibold">
+        <span key={i} className="text-[#0284C7] dark:text-[#22D3EE] font-semibold">
           {part}
         </span>
       ) : (
@@ -299,12 +299,12 @@ function CommentItem({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           {comment.isFeatured && (
-            <span className="inline-flex items-center gap-1 text-[#A3E635] font-semibold">
+            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-[#A3E635] font-semibold">
               <Pin className="w-3.5 h-3.5" />
               <span>Destacado ·</span>
             </span>
           )}
-          <span className="font-semibold text-slate-900 dark:text-[#F5F7FF] text-sm">
+          <span className="font-bold text-[#1E293B] dark:text-[#F5F7FF] text-sm">
             {comment.authorName}
           </span>
           {comment.authorBadges.length > 0 && (

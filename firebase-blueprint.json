@@ -42,7 +42,7 @@
         "title": { "type": "string", "minLength": 3, "maxLength": 60 },
         "shortDescription": { "type": "string", "maxLength": 180 },
         "description": { "type": "string", "minLength": 20, "maxLength": 2000 },
-        "category": { "type": "string", "enum": ["Arcade", "Puzzle", "Tycoon", "Acción", "Carreras", ".io"] },
+        "category": { "type": "string", "enum": ["Arcade", "Acción", "Aventura", "Plataformas", "Disparos", "Carreras", "Deportes", "Puzzle", "Estrategia", "Tycoon", "Simulación", "3D / Voxel", "2 Jugadores", "Terror", "Ritmo", "Cartas y Mesa", "Casual", ".io"] },
         "tags": { "type": "array", "description": "Up to 6 tags" },
         "controls": { "type": "string", "maxLength": 300 },
         "orientation": { "type": "string", "enum": ["landscape", "portrait", "any"] },
@@ -59,6 +59,11 @@
         "status": { "type": "string", "enum": ["draft", "pending_review", "published", "rejected"] },
         "rejectionReason": { "type": "string", "maxLength": 300 },
         "badge": { "type": "string", "enum": ["none", "Nuevo", "Trending", "Top"] },
+        "bentoSize": { "type": "string", "enum": ["1x1", "1x2", "2x2", "3x2"] },
+        "madeWithNexus": { "type": "boolean" },
+        "fpsVerified": { "type": "boolean" },
+        "zipManifest": { "type": "array", "description": "Up to 60 archive file paths from uploaded ZIP" },
+        "scanFindings": { "type": "array", "description": "Up to 20 static security scan findings" },
         "version": { "type": "string", "maxLength": 20 },
         "scanStatus": { "type": "string", "enum": ["passed", "flagged"] },
         "playsCount": { "type": "number" },
@@ -87,12 +92,25 @@
       "properties": {
         "gameId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "developerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "htmlContent": { "type": "string", "minLength": 20, "maxLength": 750000 },
+        "htmlContent": { "type": "string", "maxLength": 750000 },
+        "chunkCount": { "type": "number" },
         "hash": { "type": "string", "maxLength": 128 },
         "sizeBytes": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["gameId", "developerId", "htmlContent", "hash", "sizeBytes", "updatedAt"]
+    },
+    "GameBundleChunk": {
+      "title": "GameBundleChunk",
+      "description": "Chunked HTML5 bundle segment for multi-megabyte builds.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "developerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 750000 }
+      },
+      "required": ["gameId", "developerId", "index", "content"]
     },
     "GameVersion": {
       "title": "GameVersion",
@@ -216,6 +234,10 @@
     "/game_bundles/{gameId}": {
       "schema": { "$ref": "#/entities/GameBundle" },
       "description": "Playable HTML5 build bundles stored per game."
+    },
+    "/game_bundles/{gameId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/GameBundleChunk" },
+      "description": "Chunked segments for large HTML5 game bundles."
     },
     "/game_versions/{versionId}": {
       "schema": { "$ref": "#/entities/GameVersion" },

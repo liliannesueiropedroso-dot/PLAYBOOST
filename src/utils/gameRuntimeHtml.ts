@@ -1,4 +1,88 @@
 /**
+ * Builds an isolated in-memory polyfill for localStorage, sessionStorage, document.cookie,
+ * and `new URL(..., 'about:srcdoc')` inside sandboxed iframes without allow-same-origin.
+ */
+export function buildSandboxedStorageShim(): string {
+  return `<script data-playboost-shim="storage">
+(function(){
+  if (window.__PLAYBOOST_STORAGE_SHIM__) return;
+  window.__PLAYBOOST_STORAGE_SHIM__ = true;
+  function createMemStorage() {
+    var store = Object.create(null);
+    return {
+      getItem: function(k) { var key = String(k); return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : null; },
+      setItem: function(k, v) { store[String(k)] = String(v); },
+      removeItem: function(k) { delete store[String(k)]; },
+      clear: function() { store = Object.create(null); },
+      key: function(i) { var keys = Object.keys(store); return keys[i] !== undefined ? keys[i] : null; },
+      get length() { return Object.keys(store).length; }
+    };
+  }
+  try {
+    var ls = window.localStorage;
+    ls.setItem('__pb_probe__', '1');
+    ls.removeItem('__pb_probe__');
+  } catch (e) {
+    try { Object.defineProperty(window, 'localStorage', { value: createMemStorage(), configurable: true }); } catch (_) {}
+  }
+  try {
+    var ss = window.sessionStorage;
+    ss.setItem('__pb_probe__', '1');
+    ss.removeItem('__pb_probe__');
+  } catch (e) {
+    try { Object.defineProperty(window, 'sessionStorage', { value: createMemStorage(), configurable: true }); } catch (_) {}
+  }
+  try {
+    void document.cookie;
+  } catch (e) {
+    try {
+      var memCookie = '';
+      Object.defineProperty(document, 'cookie', {
+        get: function() { return memCookie; },
+        set: function(v) { memCookie = String(v || ''); },
+        configurable: true
+      });
+    } catch (_) {}
+  }
+  if (typeof window.URL === 'function') {
+    var NativeURL = window.URL;
+    var SafeURL = function(url, base) {
+      var baseStr =
+        typeof base === 'string'
+          ? base
+          : (base && typeof base.href === 'string' ? base.href : '');
+      if (
+        baseStr &&
+        (baseStr.indexOf('about:srcdoc') === 0 || baseStr === 'null' || baseStr.indexOf('about:blank') === 0)
+      ) {
+        return new NativeURL(url, 'https://playboost-sandbox.local/');
+      }
+      if (arguments.length >= 2 && base !== undefined) {
+        return new NativeURL(url, base);
+      }
+      return new NativeURL(url);
+    };
+    SafeURL.prototype = NativeURL.prototype;
+    SafeURL.createObjectURL = NativeURL.createObjectURL ? NativeURL.createObjectURL.bind(NativeURL) : undefined;
+    SafeURL.revokeObjectURL = NativeURL.revokeObjectURL ? NativeURL.revokeObjectURL.bind(NativeURL) : undefined;
+    SafeURL.canParse = NativeURL.canParse ? NativeURL.canParse.bind(NativeURL) : undefined;
+    try { window.URL = SafeURL; } catch (_) {}
+  }
+})();
+</script>`;
+}
+
+function injectIntoHeadStart(htmlContent: string, snippet: string): string {
+  if (/<head[^>]*>/i.test(htmlContent)) {
+    return htmlContent.replace(/<head([^>]*)>/i, (_m, attrs) => `<head${attrs}>\n${snippet}`);
+  }
+  if (/<html[^>]*>/i.test(htmlContent)) {
+    return htmlContent.replace(/<html([^>]*)>/i, (_m, attrs) => `<html${attrs}><head>\n${snippet}\n</head>`);
+  }
+  return `${snippet}\n${htmlContent}`;
+}
+
+/**
  * Builds or injects the NexusPortal postMessage SDK bridge into an isolated HTML5 document
  * rendered inside `<iframe sandbox="allow-scripts allow-pointer-lock">` (without allow-same-origin).
  */
@@ -30,14 +114,104 @@ export function buildPortalSdkSnippet(gameId: string): string {
 }
 
 export function injectPortalSdkIntoHtml(htmlContent: string, gameId: string): string {
-  if (htmlContent.includes('__NEXUS_PORTAL__')) {
-    return htmlContent;
+  let out = htmlContent;
+  if (!out.includes('__PLAYBOOST_STORAGE_SHIM__')) {
+    out = injectIntoHeadStart(out, buildSandboxedStorageShim());
   }
-  const snippet = buildPortalSdkSnippet(gameId);
-  if (/<\/head>/i.test(htmlContent)) {
-    return htmlContent.replace(/<\/head>/i, `${snippet}\n</head>`);
+  if (!out.includes('__NEXUS_PORTAL__')) {
+    const snippet = buildPortalSdkSnippet(gameId);
+    if (/<\/head>/i.test(out)) {
+      out = out.replace(/<\/head>/i, () => `${snippet}\n</head>`);
+    } else {
+      out = `${snippet}\n${out}`;
+    }
   }
-  return `${snippet}\n${htmlContent}`;
+  return out;
+}
+
+const PIXI_SCRIPT_SRC_RE = /<script\b[^>]*src=["'](?:\.?\/)?(?:js\/|vendor\/|libs?\/)?pixi(?:\.min)?\.js["'][^>]*>/i;
+const THREE_SCRIPT_SRC_RE = /<script\b[^>]*src=["'](?:\.?\/)?(?:js\/|vendor\/|libs?\/)?three(?:\.min)?\.js["'][^>]*>/i;
+
+export function detectVendorRepairNeeds(htmlContent: string): { needsPixi: boolean; needsThree: boolean; needsRuntimeFix: boolean } {
+  if (!htmlContent) return { needsPixi: false, needsThree: false, needsRuntimeFix: false };
+  const needsPixi = PIXI_SCRIPT_SRC_RE.test(htmlContent);
+  const inlinedThreeMatch = htmlContent.match(
+    /<script\b[^>]*data-inlined=["'][^"']*three(?:\.min)?\.js["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  const needsThree =
+    THREE_SCRIPT_SRC_RE.test(htmlContent) ||
+    Boolean(inlinedThreeMatch && !inlinedThreeMatch[1].includes('WebGLRenderer'));
+  const needsRuntimeFix =
+    /if\s*\(\s*ch\s*===\s*'\s*<\/body>/i.test(htmlContent);
+  return { needsPixi, needsThree, needsRuntimeFix };
+}
+
+export function repairLegacyVendorScripts(
+  htmlContent: string,
+  vendors: { pixi?: string | null; three?: string | null },
+): string {
+  let out = htmlContent;
+  if (/if\s*\(\s*ch\s*===\s*'\s*<\/body>/i.test(out)) {
+    out = out.replace(
+      /if\s*\(\s*ch\s*===\s*'[\s\S]*?<\/html>\s*(?=\|\|\s*\(ch\s*>=\s*'a')/gi,
+      () => `if (ch === '$' `,
+    );
+  }
+  if (vendors.pixi) {
+    const safePixi = vendors.pixi.replace(/<\/script/gi, '<\\/script');
+    // Repair corrupted data-inlined="js/pixi.min.js" block caused by legacy $' replace splicing
+    out = out.replace(
+      /<script\b[^>]*data-inlined=["']js\/pixi\.min\.js["'][^>]*>[\s\S]*?(?=<script\b[^>]*data-inlined=["']js\/(?:game-data|nexus-offline-assets|portal-sdk|nexus-runtime)\.js["'])/i,
+      () => `<script data-inlined="js/pixi.min.js">\n${safePixi}\n</script>\n  `,
+    );
+    out = out.replace(
+      /<script\b[^>]*src=["'](?:\.?\/)?(?:js\/|vendor\/|libs?\/)?pixi(?:\.min)?\.js["'][^>]*>\s*<\/script>/gi,
+      () => `<script data-inlined="js/pixi.min.js">\n${safePixi}\n</script>`,
+    );
+  }
+  if (vendors.three) {
+    const safeThree = vendors.three.replace(/<\/script/gi, '<\\/script');
+    out = out.replace(
+      /<script\b[^>]*data-inlined=["']js\/three\.min\.js["'][^>]*>[\s\S]*?(?=<script\b[^>]*data-inlined=["']js\/(?:game-data|nexus-offline-assets|portal-sdk|nexus-3d-runtime)\.js["'])/i,
+      () => `<script data-inlined="js/three.min.js">\n${safeThree}\n</script>\n  `,
+    );
+    out = out.replace(
+      /<script\b[^>]*data-inlined=["'][^"']*three(?:\.min)?\.js["'][^>]*>[\s\S]*?<\/script>/i,
+      (block) => (block.includes('WebGLRenderer') ? block : `<script data-inlined="js/three.min.js">\n${safeThree}\n</script>`),
+    );
+    out = out.replace(
+      /<script\b[^>]*src=["'](?:\.?\/)?(?:js\/|vendor\/|libs?\/)?three(?:\.min)?\.js["'][^>]*>\s*<\/script>/gi,
+      () => `<script data-inlined="js/three.min.js">\n${safeThree}\n</script>`,
+    );
+  }
+  return out;
+}
+
+export function prepareSandboxedGameHtml(
+  htmlContent: string,
+  gameId: string,
+  vendors?: { pixi?: string | null; three?: string | null },
+  parentOrigin?: string,
+): string {
+  const needs = detectVendorRepairNeeds(htmlContent);
+  const repaired =
+    needs.needsPixi || needs.needsThree || needs.needsRuntimeFix
+      ? repairLegacyVendorScripts(htmlContent, vendors || {})
+      : htmlContent;
+  let out = injectPortalSdkIntoHtml(repaired, gameId);
+  const resolvedOrigin =
+    parentOrigin ||
+    (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : '');
+  if (resolvedOrigin && !out.includes('__PLAYBOOST_PARENT_ORIGIN__')) {
+    const safeOrigin = JSON.stringify(resolvedOrigin).replace(/<\/script/gi, '<\\/script');
+    out = injectIntoHeadStart(
+      out,
+      `<script data-playboost-shim="origin">window.__PLAYBOOST_PARENT_ORIGIN__=${safeOrigin};</script>`,
+    );
+  }
+  return out;
 }
 
 export function buildSandboxedGameHtml(runtimeKey: string, gameTitle: string, gameId: string): string {

@@ -17,5 +17,5 @@ export const REVENUE_SHARE = {
 } as const;
 
 export const ADMIN_EMAIL = 'reinatorrez001@gmail.com';
-export const ENGINE_VERSION = 'Nexus Engine 2.4';
-export const SDK_VERSION = '0.9.0-stub';
+export const ENGINE_VERSION = 'Nexus Engine 1.2';
+export const SDK_VERSION = '1.0.0-stub';

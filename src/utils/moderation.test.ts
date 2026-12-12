@@ -60,3 +60,17 @@ test('validateGameSubmission enforces 3-60 title, 20-2000 desc, thumbnail, and c
   });
   assert.equal(good.valid, true);
 });
+
+test('validateGameSubmission accepts expanded 18 categories including 3D / Voxel, Plataformas, Disparos, and Terror', () => {
+  for (const cat of ['3D / Voxel', 'Plataformas', 'Disparos', 'Terror', 'Tycoon', 'Ritmo', 'Cartas y Mesa', '.io']) {
+    const res = validateGameSubmission({
+      title: `Juego ${cat}`,
+      description: 'Descripción completa de prueba con al menos veinte caracteres válidos.',
+      category: cat,
+      version: '1.0.0',
+      thumbnailUrl: 'data:image/webp;base64,AAAA',
+      sourceCode: 'NexusPortal.gameplayStart();',
+    });
+    assert.equal(res.valid, true, `Category ${cat} should be valid`);
+  }
+});

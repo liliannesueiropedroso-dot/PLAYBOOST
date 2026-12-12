@@ -18,9 +18,11 @@ import { ENGINE_VERSION, SDK_VERSION } from '../config/featureFlags';
 import { db } from '../firebase';
 import {
   AuditLogRecord,
+  BentoSize,
   CommentRecord,
   DeveloperProfile,
   GameAgeRating,
+  GameBadge,
   GameCategory,
   GameOrientation,
   GameRecord,
@@ -32,6 +34,13 @@ import {
 import { slugifyTitle } from '../utils/catalog';
 import { handleFirestoreError, OperationType } from '../utils/firestoreErrors';
 import { computeSha256Hex } from '../utils/mediaProcessor';
+import {
+  HTML_CHUNK_UTF8_BYTES,
+  MAX_COMPILED_HTML_BYTES,
+  MAX_COMPILED_HTML_CHUNKS,
+  reassembleHtmlChunks,
+  splitHtmlIntoChunks,
+} from '../utils/zipBundleProcessor';
 
 function toMillis(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -63,6 +72,11 @@ function mapGameDoc(id: string, data: Record<string, unknown>): GameRecord {
     status: (data.status as GameRecord['status']) || 'draft',
     rejectionReason: data.rejectionReason ? String(data.rejectionReason) : undefined,
     badge: (data.badge as GameRecord['badge']) || 'none',
+    bentoSize: (data.bentoSize as BentoSize) || '1x1',
+    madeWithNexus: Boolean(data.madeWithNexus),
+    fpsVerified: Boolean(data.fpsVerified),
+    zipManifest: Array.isArray(data.zipManifest) ? data.zipManifest.map(String) : undefined,
+    scanFindings: Array.isArray(data.scanFindings) ? data.scanFindings.map(String) : undefined,
     version: String(data.version || '1.0.0'),
     scanStatus: (data.scanStatus as GameRecord['scanStatus']) || 'passed',
     playsCount: Number(data.playsCount || 0),
@@ -182,9 +196,103 @@ export async function fetchGameBundle(gameId: string): Promise<string | null> {
     const snap = await getDoc(doc(db, 'game_bundles', gameId));
     if (!snap.exists()) return null;
     const data = snap.data();
+    const chunkCount = Number(data.chunkCount || 1);
+    if (chunkCount > 1) {
+      const chunkSnaps = await Promise.all(
+        Array.from({ length: chunkCount }, (_, i) =>
+          getDoc(doc(db, 'game_bundles', gameId, 'chunks', `chunk_${i}`)),
+        ),
+      );
+      if (chunkSnaps.some((s) => !s.exists() || typeof s.data()?.content !== 'string')) {
+        return null;
+      }
+      const chunks = chunkSnaps.map((s) => String(s.data()?.content ?? ''));
+      const joined = reassembleHtmlChunks(chunks);
+      if (joined.trim().length > 0) return joined;
+    }
     return data.htmlContent ? String(data.htmlContent) : null;
   } catch {
     return null;
+  }
+}
+
+function validateAndChunkHtmlBundle(rawHtml: string): {
+  htmlFull: string;
+  sizeBytes: number;
+  chunks: string[];
+} {
+  const htmlFull = rawHtml.trim();
+  if (htmlFull.length < 20) {
+    throw new Error(
+      'Debes subir un paquete ZIP HTML5 válido o compilar el juego desde Nexus Engine antes de publicar.',
+    );
+  }
+  const sizeBytes = new TextEncoder().encode(htmlFull).length;
+  const chunks = splitHtmlIntoChunks(htmlFull, HTML_CHUNK_UTF8_BYTES);
+  if (chunks.length > MAX_COMPILED_HTML_CHUNKS) {
+    const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1);
+    const maxMb = (MAX_COMPILED_HTML_BYTES / (1024 * 1024)).toFixed(1);
+    throw new Error(
+      `El paquete HTML5 compilado pesa ${sizeMb} MB y supera el límite máximo de ${maxMb} MB (${MAX_COMPILED_HTML_CHUNKS} bloques). Reduce o comprime los modelos 3D/texturas antes de publicar.`,
+    );
+  }
+  return { htmlFull, sizeBytes, chunks };
+}
+
+async function saveGameBundle(
+  gameId: string,
+  developerId: string,
+  htmlContent: string,
+  hash: string,
+  sizeBytes: number,
+  precomputedChunks?: string[],
+): Promise<void> {
+  const chunks = precomputedChunks || splitHtmlIntoChunks(htmlContent, HTML_CHUNK_UTF8_BYTES);
+  const chunkCount = Math.max(1, chunks.length);
+  if (chunkCount > MAX_COMPILED_HTML_CHUNKS) {
+    const maxMb = (MAX_COMPILED_HTML_BYTES / (1024 * 1024)).toFixed(1);
+    throw new Error(`El paquete compilado excede el máximo de ${maxMb} MB permitidos en almacenamiento.`);
+  }
+  try {
+    let ownerDeveloperId = developerId;
+    try {
+      const existingBundle = await getDoc(doc(db, 'game_bundles', gameId));
+      if (existingBundle.exists() && existingBundle.data()?.developerId) {
+        ownerDeveloperId = String(existingBundle.data().developerId);
+      }
+    } catch {
+      // Proceed with caller developerId when checking existing bundle is restricted
+    }
+
+    if (chunkCount > 1) {
+      const BATCH_SIZE = 6;
+      for (let offset = 0; offset < chunks.length; offset += BATCH_SIZE) {
+        const batchSlice = chunks.slice(offset, offset + BATCH_SIZE);
+        await Promise.all(
+          batchSlice.map((content, localIdx) => {
+            const index = offset + localIdx;
+            return setDoc(doc(db, 'game_bundles', gameId, 'chunks', `chunk_${index}`), {
+              gameId,
+              developerId: ownerDeveloperId,
+              index,
+              content,
+            });
+          }),
+        );
+      }
+    }
+
+    await setDoc(doc(db, 'game_bundles', gameId), {
+      gameId,
+      developerId: ownerDeveloperId,
+      htmlContent: chunkCount === 1 ? chunks[0] || htmlContent : '',
+      chunkCount,
+      hash,
+      sizeBytes,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `game_bundles/${gameId}`);
   }
 }
 
@@ -254,7 +362,10 @@ export async function createGameDraftFromStudio(
     changelog: string;
     htmlContent: string;
     scanStatus: 'passed' | 'flagged';
-    status?: 'draft' | 'pending_review';
+    status?: 'draft' | 'pending_review' | 'published';
+    madeWithNexus?: boolean;
+    zipManifest?: string[];
+    scanFindings?: string[];
   },
 ): Promise<GameRecord> {
   const gameId = `game-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -273,18 +384,16 @@ export async function createGameDraftFromStudio(
   const cleanShots = input.screenshots.filter((s) => Boolean(s) && s.length <= 350000).slice(0, 5);
   const targetStatus = input.status || 'draft';
 
-  const rawHtml = input.htmlContent.trim().length >= 20
-    ? input.htmlContent
-    : '<!doctype html><html><body><main>Nexus HTML5 Build</main></body></html>';
-  const htmlTrimmed = clampUtf8(rawHtml, 740000);
-  const sizeBytes = new TextEncoder().encode(htmlTrimmed).length;
-  const hash = await computeSha256Hex(htmlTrimmed);
+  const { htmlFull, sizeBytes, chunks } = validateAndChunkHtmlBundle(input.htmlContent);
+  const hash = await computeSha256Hex(htmlFull);
 
   const rawDevName = account.username.trim();
-  const safeDevName = clampUtf8(rawDevName.length >= 2 ? rawDevName : 'Developer Nexus', 40);
+  const safeDevName = clampUtf8(rawDevName.length >= 2 ? rawDevName : 'Developer Playboost', 40);
   const safeSlug = `${slugifyTitle(cleanTitle).slice(0, 60)}-${gameId.slice(-4)}`.slice(0, 80);
   const safeVersion = clampUtf8(input.version.trim() || '1.0.0', 20) || '1.0.0';
   const safeTrailer = input.trailerUrl?.trim() ? clampUtf8(input.trailerUrl.trim(), 595000) : '';
+  const cleanManifest = (input.zipManifest || []).map((f) => clampUtf8(f, 200)).slice(0, 60);
+  const cleanFindings = (input.scanFindings || []).map((f) => clampUtf8(f, 200)).slice(0, 20);
 
   const gamePayload = {
     id: gameId,
@@ -303,11 +412,16 @@ export async function createGameDraftFromStudio(
     thumbnailUrl: input.thumbnailUrl.slice(0, 345000),
     ...(cleanShots.length > 0 ? { screenshots: cleanShots } : {}),
     ...(safeTrailer ? { trailerUrl: safeTrailer } : {}),
-    runtimeKey: 'studio-bundle',
+    runtimeKey: input.madeWithNexus ? 'nexus-engine-1.2' : 'html5-zip-bundle',
     developerId: account.uid,
     developerName: safeDevName,
     status: targetStatus,
     badge: 'Nuevo' as const,
+    bentoSize: '1x1' as BentoSize,
+    madeWithNexus: Boolean(input.madeWithNexus),
+    fpsVerified: false,
+    ...(cleanManifest.length > 0 ? { zipManifest: cleanManifest } : {}),
+    ...(cleanFindings.length > 0 ? { scanFindings: cleanFindings } : {}),
     version: safeVersion,
     scanStatus: input.scanStatus,
     playsCount: 0,
@@ -320,25 +434,15 @@ export async function createGameDraftFromStudio(
     avgDurationSec: 0,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+    ...(targetStatus === 'published' ? { publishedAt: serverTimestamp() } : {}),
   };
+
+  await saveGameBundle(gameId, account.uid, htmlFull, hash, sizeBytes, chunks);
 
   try {
     await setDoc(doc(db, 'games', gameId), gamePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `games/${gameId}`);
-  }
-
-  try {
-    await setDoc(doc(db, 'game_bundles', gameId), {
-      gameId,
-      developerId: account.uid,
-      htmlContent: htmlTrimmed,
-      hash,
-      sizeBytes,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `game_bundles/${gameId}`);
   }
 
   try {
@@ -385,9 +489,12 @@ export async function updateDeveloperGame(
     trailerUrl?: string;
     version: string;
     scanStatus: 'passed' | 'flagged';
-    status: 'draft' | 'pending_review';
+    status: 'draft' | 'pending_review' | 'published';
     newHtmlBundle?: string;
     changelog?: string;
+    madeWithNexus?: boolean;
+    zipManifest?: string[];
+    scanFindings?: string[];
   },
 ): Promise<void> {
   const path = `games/${gameId}`;
@@ -410,33 +517,24 @@ export async function updateDeveloperGame(
     version: clampUtf8(updates.version.trim() || '1.0.0', 20) || '1.0.0',
     scanStatus: updates.scanStatus,
     status: updates.status,
+    ...(typeof updates.madeWithNexus === 'boolean' ? { madeWithNexus: updates.madeWithNexus } : {}),
+    ...(updates.zipManifest ? { zipManifest: updates.zipManifest.map((f) => clampUtf8(f, 200)).slice(0, 60) } : {}),
+    ...(updates.scanFindings ? { scanFindings: updates.scanFindings.map((f) => clampUtf8(f, 200)).slice(0, 20) } : {}),
     updatedAt: serverTimestamp(),
+    ...(updates.status === 'published' ? { publishedAt: serverTimestamp() } : {}),
   };
 
-  try {
-    await updateDoc(doc(db, 'games', gameId), patch);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  const hasNewBundle = Boolean(updates.newHtmlBundle && updates.newHtmlBundle.trim().length >= 20);
+  const validatedBundle = hasNewBundle
+    ? validateAndChunkHtmlBundle(updates.newHtmlBundle!)
+    : null;
 
-  if (updates.newHtmlBundle && updates.newHtmlBundle.trim().length >= 20) {
-    const htmlTrimmed = clampUtf8(updates.newHtmlBundle, 740000);
-    const sizeBytes = new TextEncoder().encode(htmlTrimmed).length;
-    const hash = await computeSha256Hex(htmlTrimmed);
+  if (validatedBundle) {
+    const { htmlFull, sizeBytes, chunks } = validatedBundle;
+    const hash = await computeSha256Hex(htmlFull);
     const versionId = `ver-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-    try {
-      await setDoc(doc(db, 'game_bundles', gameId), {
-        gameId,
-        developerId: account.uid,
-        htmlContent: htmlTrimmed,
-        hash,
-        sizeBytes,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, `game_bundles/${gameId}`);
-    }
+    await saveGameBundle(gameId, account.uid, htmlFull, hash, sizeBytes, chunks);
 
     try {
       await setDoc(doc(db, 'game_versions', versionId), {
@@ -454,6 +552,12 @@ export async function updateDeveloperGame(
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `game_versions/${versionId}`);
     }
+  }
+
+  try {
+    await updateDoc(doc(db, 'games', gameId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -519,6 +623,32 @@ export async function reviewGameStatus(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateGameBentoAdmin(
+  game: GameRecord,
+  bentoSize: BentoSize,
+  badge: GameBadge,
+  fpsVerified: boolean,
+  adminAccount: UserAccount,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'games', game.id), {
+      bentoSize,
+      badge,
+      fpsVerified,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog(
+      adminAccount,
+      'game_bento_updated',
+      'game',
+      game.id,
+      `${game.title}: Bento ${bentoSize}, Badge ${badge}, 60FPS=${String(fpsVerified)}`,
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `games/${game.id}`);
   }
 }
 
@@ -717,7 +847,7 @@ export async function fetchDeveloperProfile(developerId: string): Promise<Develo
       uid: String(d.uid),
       username: String(d.username),
       avatarUrl: d.avatarUrl ? String(d.avatarUrl) : undefined,
-      bio: d.bio ? String(d.bio) : 'Creador de experiencias HTML5 en Nexus Arcade.',
+      bio: d.bio ? String(d.bio) : 'Creador de experiencias HTML5 en Playboost.',
       accountType: (d.accountType as 'player' | 'developer') || 'developer',
       isVerifiedDev: Boolean(d.isVerifiedDev),
       badges: Array.isArray(d.badges) ? d.badges.map(String) : [],
@@ -726,6 +856,28 @@ export async function fetchDeveloperProfile(developerId: string): Promise<Develo
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchPublicCreators(): Promise<DeveloperProfile[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'users_public'), limit(50)));
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: String(data.uid || d.id),
+        username: String(data.username || 'Creador'),
+        avatarUrl: data.avatarUrl ? String(data.avatarUrl) : undefined,
+        bio: data.bio ? String(data.bio) : 'Creador en Playboost',
+        accountType: (data.accountType as 'player' | 'developer') || 'player',
+        isVerifiedDev: Boolean(data.isVerifiedDev),
+        badges: Array.isArray(data.badges) ? data.badges.map(String) : [],
+        followersCount: Number(data.followersCount || 0),
+        totalPlays: Number(data.totalPlays || 0),
+      };
+    });
+  } catch {
+    return [];
   }
 }
 

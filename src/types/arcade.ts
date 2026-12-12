@@ -1,17 +1,41 @@
 export type GameCategory =
   | 'Arcade'
-  | 'Puzzle'
-  | 'Tycoon'
   | 'Acción'
+  | 'Aventura'
+  | 'Plataformas'
+  | 'Disparos'
   | 'Carreras'
+  | 'Deportes'
+  | 'Puzzle'
+  | 'Estrategia'
+  | 'Tycoon'
+  | 'Simulación'
+  | '3D / Voxel'
+  | '2 Jugadores'
+  | 'Terror'
+  | 'Ritmo'
+  | 'Cartas y Mesa'
+  | 'Casual'
   | '.io';
 
 export const GAME_CATEGORIES: GameCategory[] = [
   'Arcade',
-  'Puzzle',
-  'Tycoon',
   'Acción',
+  'Aventura',
+  'Plataformas',
+  'Disparos',
   'Carreras',
+  'Deportes',
+  'Puzzle',
+  'Estrategia',
+  'Tycoon',
+  'Simulación',
+  '3D / Voxel',
+  '2 Jugadores',
+  'Terror',
+  'Ritmo',
+  'Cartas y Mesa',
+  'Casual',
   '.io',
 ];
 
@@ -21,6 +45,7 @@ export type ReactionType = 'like' | 'love' | 'wow' | 'fire' | 'laugh';
 export type UserRole = 'player' | 'developer' | 'admin';
 export type GameOrientation = 'landscape' | 'portrait' | 'any';
 export type GameAgeRating = 'all' | '7+' | '12+' | '16+';
+export type BentoSize = '1x1' | '1x2' | '2x2' | '3x2';
 
 export interface ReactionsMap {
   like: number;
@@ -53,6 +78,11 @@ export interface GameRecord {
   status: GameStatus;
   rejectionReason?: string;
   badge: GameBadge;
+  bentoSize?: BentoSize;
+  madeWithNexus?: boolean;
+  fpsVerified?: boolean;
+  zipManifest?: string[];
+  scanFindings?: string[];
   version: string;
   scanStatus: 'passed' | 'flagged';
   playsCount: number;
@@ -159,6 +189,7 @@ export interface StaticScanResult {
 export type AppRoute =
   | { page: 'home' }
   | { page: 'explore'; category?: GameCategory | 'Todos'; query?: string }
+  | { page: 'leaderboards' }
   | { page: 'game'; gameId: string }
   | { page: 'developer'; developerId: string }
   | { page: 'studio' }

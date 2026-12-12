@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computePopularityScore,
   filterAndSortGames,
   formatCompactNumber,
   getAverageRating,
+  resolveDynamicBentoSizes,
   slugifyTitle,
 } from './catalog';
 import { GameRecord } from '../types/arcade';
@@ -112,4 +114,23 @@ test('filterAndSortGames excludes pending by default and filters by category/que
 
   const topRated = filterAndSortGames(sampleGames, { sort: 'rating' });
   assert.equal(topRated[0].id, 'g2');
+});
+
+test('resolveDynamicBentoSizes assigns larger Bento tiles based on real popularity stats', () => {
+  const third: GameRecord = {
+    ...sampleGames[1],
+    id: 'g4',
+    slug: 'mini-puzzle',
+    title: 'Mini Puzzle',
+    playsCount: 10,
+    likesCount: 0,
+    ratingSum: 0,
+    ratingCount: 0,
+    commentsCount: 0,
+  };
+  assert.ok(computePopularityScore(sampleGames[0]) > computePopularityScore(sampleGames[1]));
+  const sizes = resolveDynamicBentoSizes([sampleGames[0], sampleGames[1], third]);
+  assert.equal(sizes['g1'], '2x2');
+  assert.equal(sizes['g2'], '1x2');
+  assert.equal(sizes['g4'], '1x1');
 });

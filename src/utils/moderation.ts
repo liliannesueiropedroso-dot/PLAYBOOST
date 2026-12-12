@@ -1,4 +1,4 @@
-import { GameCategory, StaticScanResult } from '../types/arcade';
+import { GAME_CATEGORIES, GameCategory, StaticScanResult } from '../types/arcade';
 
 const LEET_MAP: Record<string, string> = {
   '0': 'o',
@@ -124,16 +124,10 @@ export function scanGameSource(sourceSnippet: string): StaticScanResult {
   };
 }
 
-export const VALID_CATEGORIES: GameCategory[] = [
-  'Arcade',
-  'Puzzle',
-  'Tycoon',
-  'Acción',
-  'Carreras',
-  '.io',
-];
+export const VALID_CATEGORIES: GameCategory[] = [...GAME_CATEGORIES];
 
 export const MAX_ZIP_BYTES = 100 * 1024 * 1024;
+export const MAX_COMPILED_HTML_STORAGE_BYTES = 64 * 650_000;
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_TRAILER_BYTES = 50 * 1024 * 1024;
 
@@ -172,6 +166,14 @@ export function validateGameSubmission(input: {
   }
   if (input.zipSizeBytes !== undefined && input.zipSizeBytes > MAX_ZIP_BYTES) {
     errors.push('El paquete ZIP no puede superar los 100 MB.');
+  }
+  const compiledHtmlBytes = new TextEncoder().encode(input.sourceCode).length;
+  if (compiledHtmlBytes > MAX_COMPILED_HTML_STORAGE_BYTES) {
+    const sizeMb = (compiledHtmlBytes / (1024 * 1024)).toFixed(1);
+    const maxMb = (MAX_COMPILED_HTML_STORAGE_BYTES / (1024 * 1024)).toFixed(1);
+    errors.push(
+      `El build HTML5 compilado ocupa ${sizeMb} MB y supera el límite de almacenamiento (${maxMb} MB). Reduce el peso de modelos 3D o texturas.`,
+    );
   }
 
   const titleCheck = checkProfanityAndSpam(title);
